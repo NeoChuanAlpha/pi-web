@@ -9,12 +9,13 @@ import { copyText } from "@/lib/clipboard";
 import { resolveLocalFileHref, resolveLocalFileLink, shouldOpenLocalFileInApp, type FileLinkTarget } from "@/lib/file-links";
 import { encodeFilePathForApi, getFileName } from "@/lib/file-paths";
 import { isAudioPath, isVideoPath } from "@/lib/file-types";
+import { parseVideoEmbed } from "@/lib/video-embeds";
 import { isExternalMarkdownHref, jumpToMarkdownFragment, markdownAppUrlTransform, markdownDocumentRehypePlugins, markdownRehypePlugins, markdownRemarkPlugins, markdownTextLayoutRemarkPlugins, markdownUrlTransform, markdownUserRemarkPlugins, normalizeDisplayMath } from "@/lib/markdown";
 import { parseFenceBlock, splitMarkdownBlocks } from "@/lib/markdown-blocks";
 import { isPlantUmlLang } from "@/lib/plantuml";
 import { parseUnifiedPatch } from "@/lib/patch";
 import { ImagePreview } from "./ImagePreview";
-import { AudioPlayerCard } from "./DeliverableGallery";
+import { AudioPlayerCard, VideoEmbedCard } from "./DeliverableGallery";
 import { MermaidBlock, CodeBlock, PreviewFrame } from "./MermaidBlock";
 import { PlantUmlBlock } from "./PlantUmlBlock";
 import { SvgBlock } from "./SvgBlock";
@@ -69,6 +70,18 @@ function MarkdownImage({
         title={label || fileName || undefined}
       />
     );
+  }
+  if (!filePath && mediaSrc) {
+    const remoteEmbed = parseVideoEmbed(mediaSrc);
+    if (remoteEmbed) {
+      return (
+        <VideoEmbedCard
+          embed={remoteEmbed}
+          title={label}
+          downloadHref={remoteEmbed.provider === "direct" ? mediaSrc : undefined}
+        />
+      );
+    }
   }
   if (isVideoPath(mediaPath)) {
     return <video controls playsInline preload="metadata" src={mediaSrc} aria-label={label} />;
@@ -295,6 +308,31 @@ export const MarkdownBody = memo(function MarkdownBody({ children, className, is
           </a>
         </MarkdownLinkContext.Provider>
       );
+    },
+    p({ node, children, ...props }) {
+      if (!isStreaming && node) {
+        const meaningful = node.children.filter((child) => !(child.type === "text" && child.value.trim() === ""));
+        if (meaningful.length === 1 && meaningful[0].type === "element" && meaningful[0].tagName === "a") {
+          const anchor = meaningful[0];
+          const href = typeof anchor.properties?.href === "string" ? anchor.properties.href : "";
+          const embed = href ? parseVideoEmbed(href) : null;
+          if (embed) {
+            const linkText = anchor.children
+              .map((c) => (c.type === "text" ? c.value : ""))
+              .join("")
+              .trim();
+            const title = linkText && linkText !== href ? linkText : undefined;
+            return (
+              <VideoEmbedCard
+                embed={embed}
+                title={title}
+                downloadHref={embed.provider === "direct" ? href : undefined}
+              />
+            );
+          }
+        }
+      }
+      return <p {...props}>{children}</p>;
     },
     img(props) {
       return <MarkdownImage cwd={cwd} {...props} />;

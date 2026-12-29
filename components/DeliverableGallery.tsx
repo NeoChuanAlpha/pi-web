@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ImagePreview } from "./ImagePreview";
 import { resolveLocalFilePath, type FileLinkTarget } from "@/lib/file-links";
 import { encodeFilePathForApi, getFileName } from "@/lib/file-paths";
+import { parseVideoEmbed, type VideoEmbedInfo } from "@/lib/video-embeds";
 import type { CustomMessage } from "@/lib/types";
 
 export const DELIVER_CUSTOM_TYPE = "文件交付";
@@ -19,6 +20,8 @@ interface DeliverableEntry {
   absPath?: string;
   caption?: string;
   staged?: boolean;
+  remote?: boolean;
+  url?: string;
   deliveredAt?: string;
 }
 
@@ -127,6 +130,137 @@ function OpenPanelIcon() {
       <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" />
       <path d="M14.5 4.5v15" />
     </svg>
+  );
+}
+
+function ExternalLinkIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M14 5h5v5" />
+      <path d="M10 14 19 5" />
+      <path d="M19 14v4a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 18V7A1.5 1.5 0 0 1 6.5 5.5H10" />
+    </svg>
+  );
+}
+
+function hostOf(rawUrl: string): string {
+  try {
+    return new URL(rawUrl).hostname.replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+}
+
+export interface VideoEmbedCardProps {
+  embed: VideoEmbedInfo;
+  title?: string;
+  sizeText?: string;
+  downloadHref?: string;
+  downloadName?: string;
+  onOpenFile?: () => void;
+}
+
+/**
+ * Renders direct video URLs and whitelisted platform embeds (Bilibili / YouTube / Vimeo).
+ * Uses <span> containers so it is safe even when react-markdown renders inside a <p>.
+ */
+export function VideoEmbedCard({
+  embed,
+  title,
+  sizeText,
+  downloadHref,
+  downloadName,
+  onOpenFile,
+}: VideoEmbedCardProps) {
+  const isPlatform = embed.provider !== "direct";
+  const isPortrait = isPlatform && embed.isPortrait === true;
+  const fallbackTitle = isPlatform
+    ? `${embed.label} · ${embed.id}`
+    : getFileName(downloadName || embed.src) || "视频";
+  const displayTitle = title?.trim() || fallbackTitle;
+  const metaText = sizeText || (!isPlatform ? hostOf(embed.originalUrl) : "");
+
+  return (
+    <span className={isPortrait ? "dlv-video-card is-portrait" : "dlv-video-card"} data-video-provider={embed.provider}>
+      {isPlatform ? (
+        <span className="dlv-embed-frame">
+          <iframe
+            className="dlv-embed-iframe"
+            src={embed.embedUrl}
+            title={displayTitle}
+            loading="lazy"
+            referrerPolicy="no-referrer"
+            allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+            allowFullScreen
+            sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
+          />
+        </span>
+      ) : (
+        <video
+          className="dlv-video-el"
+          controls
+          playsInline
+          preload="metadata"
+          src={embed.src}
+          aria-label={displayTitle}
+        />
+      )}
+      <span className="dlv-video-foot">
+        <span className="dlv-video-meta">
+          {isPlatform && <span className="dlv-platform-badge">{embed.label}</span>}
+          <span className="dlv-img-title" title={displayTitle}>{displayTitle}</span>
+          {metaText && <span className="dlv-size">{metaText}</span>}
+        </span>
+        <span className="dlv-video-actions">
+          {onOpenFile && (
+            <button
+              type="button"
+              className="dlv-icon-btn"
+              onClick={onOpenFile}
+              aria-label="在右侧面板打开"
+              title="在右侧面板打开"
+            >
+              <OpenPanelIcon />
+            </button>
+          )}
+          {isPlatform && (
+            <a
+              href={embed.originalUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="dlv-icon-btn"
+              aria-label={`在原站打开 ${displayTitle}`}
+              title="在原站打开"
+            >
+              <ExternalLinkIcon />
+            </a>
+          )}
+          {!isPlatform && /^https?:\/\//i.test(embed.originalUrl) && (
+            <a
+              href={embed.originalUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="dlv-icon-btn"
+              aria-label={`打开原链接 ${displayTitle}`}
+              title="打开原链接"
+            >
+              <ExternalLinkIcon />
+            </a>
+          )}
+          {downloadHref && (
+            <a
+              href={downloadHref}
+              download={downloadName}
+              className="dlv-icon-btn"
+              aria-label={`下载 ${displayTitle}`}
+              title="下载视频"
+            >
+              <DownloadIcon />
+            </a>
+          )}
+        </span>
+      </span>
+    </span>
   );
 }
 
@@ -336,7 +470,16 @@ function resolveItemPaths(item: DeliverableEntry, cwd?: string): {
   resolved: string | null;
   readUrl: string;
   downloadUrl: string;
+  isRemote: boolean;
 } {
+  if (item.remote && item.url && /^https?:\/\//i.test(item.url)) {
+    return {
+      resolved: null,
+      readUrl: item.url,
+      downloadUrl: item.url,
+      isRemote: true,
+    };
+  }
   const candidate = item.relPath || item.absPath || "";
   const resolved = resolveLocalFilePath(candidate, cwd);
   const target = resolved || item.absPath || candidate;
@@ -345,6 +488,7 @@ function resolveItemPaths(item: DeliverableEntry, cwd?: string): {
     resolved: target || null,
     readUrl: encoded ? `/api/files/${encoded}?type=read` : "",
     downloadUrl: encoded ? `/api/files/${encoded}?type=download` : "",
+    isRemote: false,
   };
 }
 
@@ -391,9 +535,9 @@ export function DeliverableGallery({
     <div className="dlv-gallery" data-deliverable-gallery="true">
       {images.length > 0 && (
         <div className={images.length > 1 ? "dlv-img-grid is-multi" : "dlv-img-grid"}>
-          {images.map(({ key, item, resolved, readUrl, downloadUrl }) => {
+          {images.map(({ key, item, resolved, readUrl, downloadUrl, isRemote }) => {
             const title = item.caption?.trim() || item.name;
-            const sizeText = formatBytes(item.size);
+            const sizeText = isRemote ? hostOf(readUrl) : formatBytes(item.size);
             return (
               <figure key={key} className="dlv-img-card" style={{ margin: 0 }}>
                 <div className="dlv-img-surface">
@@ -402,16 +546,29 @@ export function DeliverableGallery({
                     <img className="dlv-img-el" src={readUrl} alt={title} loading="lazy" />
                   </ImagePreview>
                   <div className="dlv-img-overlay">
-                    {onOpenFile && resolved && (
-                      <button
-                        type="button"
+                    {isRemote ? (
+                      <a
+                        href={readUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
                         className="dlv-icon-btn"
-                        onClick={() => onOpenFile(resolved)}
-                        aria-label={`在右侧预览 ${title}`}
-                        title="在右侧预览"
+                        aria-label={`打开原链接 ${title}`}
+                        title="打开原链接"
                       >
-                        <OpenPanelIcon />
-                      </button>
+                        <ExternalLinkIcon />
+                      </a>
+                    ) : (
+                      onOpenFile && resolved && (
+                        <button
+                          type="button"
+                          className="dlv-icon-btn"
+                          onClick={() => onOpenFile(resolved)}
+                          aria-label={`在右侧预览 ${title}`}
+                          title="在右侧预览"
+                        >
+                          <OpenPanelIcon />
+                        </button>
+                      )
                     )}
                     <a
                       href={downloadUrl}
@@ -436,8 +593,8 @@ export function DeliverableGallery({
 
       {audios.length > 0 && (
         <div className="dlv-audio-list">
-          {audios.map(({ key, item, resolved, readUrl, downloadUrl }) => {
-            const sizeText = formatBytes(item.size);
+          {audios.map(({ key, item, resolved, readUrl, downloadUrl, isRemote }) => {
+            const sizeText = isRemote ? hostOf(readUrl) : formatBytes(item.size);
             return (
               <AudioPlayerCard
                 key={key}
@@ -453,41 +610,32 @@ export function DeliverableGallery({
         </div>
       )}
 
-      {videos.map(({ key, item, resolved, readUrl, downloadUrl }) => {
+      {videos.map(({ key, item, resolved, readUrl, downloadUrl, isRemote }) => {
         const title = item.caption?.trim() || item.name;
-        const sizeText = formatBytes(item.size);
+        const sizeText = isRemote ? undefined : formatBytes(item.size);
+        const embed: VideoEmbedInfo = isRemote
+          ? (parseVideoEmbed(readUrl) ?? {
+              provider: "direct",
+              label: "网络视频",
+              src: readUrl,
+              originalUrl: readUrl,
+            })
+          : {
+              provider: "direct",
+              label: "本地视频",
+              src: readUrl,
+              originalUrl: readUrl,
+            };
         return (
-          <div key={key} className="dlv-video-card">
-            <video className="dlv-video-el" controls playsInline preload="metadata" src={readUrl} aria-label={title} />
-            <div className="dlv-video-foot">
-              <div className="dlv-video-meta">
-                <span className="dlv-img-title" title={item.name}>{title}</span>
-                {sizeText && <span className="dlv-size">{sizeText}</span>}
-              </div>
-              <div className="dlv-video-actions">
-                {onOpenFile && resolved && (
-                  <button
-                    type="button"
-                    className="dlv-icon-btn"
-                    onClick={() => onOpenFile(resolved)}
-                    aria-label="在右侧面板打开"
-                    title="在右侧面板打开"
-                  >
-                    <OpenPanelIcon />
-                  </button>
-                )}
-                <a
-                  href={downloadUrl}
-                  download={item.name}
-                  className="dlv-icon-btn"
-                  aria-label={`下载 ${item.name}`}
-                  title="下载视频"
-                >
-                  <DownloadIcon />
-                </a>
-              </div>
-            </div>
-          </div>
+          <VideoEmbedCard
+            key={key}
+            embed={embed}
+            title={title}
+            sizeText={sizeText}
+            downloadHref={embed.provider === "direct" ? downloadUrl : undefined}
+            downloadName={item.name}
+            onOpenFile={onOpenFile && resolved ? () => onOpenFile(resolved) : undefined}
+          />
         );
       })}
 
