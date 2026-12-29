@@ -42,6 +42,7 @@ import type { DroppedItem } from "@/lib/file-upload-client";
 import { attachFilesToChat, dropIntoChat, type ChatDropTarget } from "@/lib/chat-drop";
 import type { SessionReferenceTarget } from "@/lib/session-reference-target";
 import { MessageView } from "./MessageView";
+import { DELIVER_CUSTOM_TYPE, hasDeliverableItems } from "./DeliverableGallery";
 import { MarkdownBody } from "./MarkdownBody";
 import { ChatInput, type ChatInputHandle } from "./ChatInput";
 import { getUserMessageDraftImages, getUserMessageText } from "@/lib/composer-images";
@@ -1432,6 +1433,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                 const finalAnswerMessage = finalViews.answer;
 
                 const processViews: ReactNode[] = [];
+                const promotedDeliverables: ReactNode[] = [];
                 // processViews also holds the notice lines of steps that show nothing else.
                 let processMessageCount = 0;
                 let processToolCount = 0;
@@ -1445,6 +1447,10 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                   if (processMessage.role === "custom") {
                     // Not counted either: a turn whose only extra is a hidden message has no process details.
                     if (isHiddenCustomMessage(processMessage)) continue;
+                    if (processMessage.customType === DELIVER_CUSTOM_TYPE && hasDeliverableItems(processMessage)) {
+                      promotedDeliverables.push(renderMessage(processIdx, { keyPrefix: "deliverable" }));
+                      continue;
+                    }
                     revealProcess ||= Boolean(pendingSearchScroll && pendingSearchScroll.entryId === entryIds[processIdx]);
                     processMessageCount += 1;
                     processLabels.push(...(messageLabels?.[processIdx] ?? []));
@@ -1506,6 +1512,10 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                       </ProcessDetailsGroup>
                     </div>,
                   );
+                }
+
+                if (promotedDeliverables.length > 0) {
+                  rendered.push(...promotedDeliverables);
                 }
 
                 if (finalAnswerMessage) {

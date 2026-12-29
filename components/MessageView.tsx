@@ -7,6 +7,7 @@ import { SessionReferenceBlock } from "./SessionReferenceBlock";
 import { EXPANDABLE_TITLE_STYLE, ExpandableBlock } from "./ExpandableBlock";
 import { splitSessionReferences } from "@/lib/session-reference-block";
 import { ImagePreview } from "./ImagePreview";
+import { DELIVER_CUSTOM_TYPE, DeliverableGallery, hasDeliverableItems } from "./DeliverableGallery";
 import { ThinkingIcon } from "./ThinkingIcon";
 import { FileText } from "./HighlightedText";
 import { copyText } from "@/lib/clipboard";
@@ -387,6 +388,9 @@ export const MessageView = memo(function MessageView({ message, isStreaming, too
   if (message.role === "custom") {
     if ((message as CustomMessage).customType === "compaction") {
       return <CompactionMessageView message={message as CustomMessage} />;
+    }
+    if ((message as CustomMessage).customType === DELIVER_CUSTOM_TYPE && hasDeliverableItems(message as CustomMessage)) {
+      return <DeliverableGallery message={message as CustomMessage} cwd={cwd} onOpenFile={onOpenFile} />;
     }
     return <CustomMessageView message={message as CustomMessage} cwd={cwd} onOpenFile={onOpenFile} />;
   }

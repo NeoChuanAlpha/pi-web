@@ -7,13 +7,14 @@ import { useI18n } from "@/hooks/useI18n";
 import { useLazyMarkdownPlugins } from "@/hooks/useLazyMarkdownPlugins";
 import { copyText } from "@/lib/clipboard";
 import { resolveLocalFileHref, resolveLocalFileLink, shouldOpenLocalFileInApp, type FileLinkTarget } from "@/lib/file-links";
-import { encodeFilePathForApi } from "@/lib/file-paths";
+import { encodeFilePathForApi, getFileName } from "@/lib/file-paths";
 import { isAudioPath, isVideoPath } from "@/lib/file-types";
 import { isExternalMarkdownHref, jumpToMarkdownFragment, markdownAppUrlTransform, markdownDocumentRehypePlugins, markdownRehypePlugins, markdownRemarkPlugins, markdownTextLayoutRemarkPlugins, markdownUrlTransform, markdownUserRemarkPlugins, normalizeDisplayMath } from "@/lib/markdown";
 import { parseFenceBlock, splitMarkdownBlocks } from "@/lib/markdown-blocks";
 import { isPlantUmlLang } from "@/lib/plantuml";
 import { parseUnifiedPatch } from "@/lib/patch";
 import { ImagePreview } from "./ImagePreview";
+import { AudioPlayerCard } from "./DeliverableGallery";
 import { MermaidBlock, CodeBlock, PreviewFrame } from "./MermaidBlock";
 import { PlantUmlBlock } from "./PlantUmlBlock";
 import { SvgBlock } from "./SvgBlock";
@@ -57,8 +58,17 @@ function MarkdownImage({
   // cannot play it. The file API already streams both with range requests.
   const mediaPath = filePath ?? href?.split(/[?#]/, 1)[0] ?? "";
   const label = alt?.trim() ? alt : undefined;
-  if (isAudioPath(mediaPath)) {
-    return <audio controls preload="metadata" src={mediaSrc} aria-label={label} />;
+  if (isAudioPath(mediaPath) && mediaSrc) {
+    const downloadHref = filePath ? `/api/files/${encodeFilePathForApi(filePath)}?type=download` : undefined;
+    const fileName = getFileName(mediaPath);
+    return (
+      <AudioPlayerCard
+        src={mediaSrc}
+        downloadHref={downloadHref}
+        downloadName={fileName || undefined}
+        title={label || fileName || undefined}
+      />
+    );
   }
   if (isVideoPath(mediaPath)) {
     return <video controls playsInline preload="metadata" src={mediaSrc} aria-label={label} />;
